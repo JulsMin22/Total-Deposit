@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Deposit Tracker - Auto Save</title>
+    
+    <!-- Libraries -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            font-size: 11px;
+            margin: 20px;
+            background-color: #f0f0f0;
+        }
+
+        .controls {
+            background: #fff;
+            padding: 15px;
+            border-radius: 5px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+            margin-bottom: 20px;
+            display: flex;
+            gap: 15px;
+            align-items: flex-end;
+        }
+        .control-group { display: flex; flex-direction: column; }
+        .control-group label { font-weight: bold; margin-bottom: 5px; color: #333; }
+        .control-group select, .control-group input { padding: 6px; border: 1px solid #ccc; }
+        button { padding: 7px 15px; background-color: #0078D7; color: #fff; border: none; cursor: pointer; font-weight: bold; }
+        button:hover { background-color: #005A9E; }
+
+        #table-container {
+            background: #fff;
+            padding: 0;
+            display: inline-block;
+        }
+
+        table {
+            border-collapse: collapse;
+            table-layout: fixed;
+            font-family: Arial, sans-serif;
+            font-size: 11px;
+        }
+
+        th, td {
+            border: 1px solid #a0a0a0;
+            text-align: center;
+            height: 20px;
+            padding: 0 2px;
+            box-sizing: border-box;
+        }
+
+        /* --- MGA EKSAKTONG KULAY --- */
+        .bg-light-green { background-color: #4cfff6; color: #000; font-weight: bold; } 
+        .bg-dark-blue { background-color: #6fa4ff; color: #000000; font-weight: bold; } 
+        .bg-light-blue { background-color: #60c8ee; color: #000; } 
+        .bg-dark-pink { background-color: #ff8686; color: #000000; font-weight: bold; } 
+        .bg-light-pink { background-color: #e58d98; color: #000; } 
+        .bg-mint { background-color: #95f1b4; color: #000; font-weight: bold; } 
+        .bg-white { background-color: #FFFFFF; color: #000; } 
+
+        .bold { font-weight: bold; }
+        .text-left { text-align: left; }
+
+        .col-branch { width: 150px; padding-left: 4px; }
+        .col-total { width: 75px; }
+        .col-day { width: 28px; }
+
+        .vismin-header td {
+            text-align: left;
+            padding-left: 4px;
+            border-top: 1px solid #a0a0a0;
+            border-bottom: 1px solid #a0a0a0;
+        }
+        
+        .spacer-row td {
+            border: none !important;
+            height: 15px;
+        }
+
+        .editable:hover { background-color: #E2EFDA; cursor: pointer; }
+
+        /* Modal */
+        .modal { display: none; position: fixed; z-index: 100; left: 0; top: 0; width: 100%; height: 100%; background-color: rgba(0,0,0,0.4); justify-content: center; align-items: center; }
+        .modal-content { background-color: #fff; padding: 20px; border-radius: 4px; width: 300px; text-align: center; }
+        .modal-content input { width: 90%; padding: 8px; margin: 10px 0; font-size: 14px; }
+        .modal-buttons { display: flex; gap: 8px; justify-content: center; margin-top: 10px; }
+    </style>
+</head>
+<body>
+
+    <div class="controls">
+        <div class="control-group">
+            <label>Region</label>
+            <select id="regionSelect" onchange="updateBranches()">
+                <option value="luzon">Luzon</option>
+                <option value="vismin">Visayas-Mindanao</option>
+            </select>
+        </div>
+        <div class="control-group">
+            <label>Branch</label>
+            <select id="branchSelect"></select>
+        </div>
+        <div class="control-group">
+            <label>Date</label>
+            <input type="date" id="dateInput">
+        </div>
+        <div class="control-group">
+            <label>Deposit Amount</label>
+            <input type="number" id="amountInput" placeholder="0">
+        </div>
+        <button onclick="addDeposit()">Add Deposit</button>
+        <button onclick="exportToExcel()" style="background-color: #217346;">Export to Excel</button>
+    </div>
+
+    <div id="table-container">
+        <table id="depositTable">
+            <thead>
+                <tr>
+                    <th class="bg-light-green text-left col-branch">DATE:</th>
+                    <!-- 1 to 31 (Inserted via JS) -->
+                    <th class="col-total bg-mint" style="line-height: 1.1; white-space: normal;">TOTAL<br>DEPOSIT</th>
+                </tr>
+                <tr>
+                    <th class="bg-dark-blue text-left col-branch">BRANCHES/LUZON</th>
+                    <!-- Blank headers for 1-31 -->
+                </tr>
+            </thead>
+            <tbody id="tableBodyLuzon"></tbody>
+            
+            <tbody>
+                <tr class="spacer-row"><td colspan="33"></td></tr>
+            </tbody>
+
+            <tbody>
+                <tr class="vismin-header">
+                    <td colspan="33" class="bg-dark-pink">BRANCHES/VIS-MIN</td>
+                </tr>
+            </tbody>
+            <tbody id="tableBodyVisMin"></tbody>
+            
+            <tfoot>
+                <tr class="spacer-row"><td colspan="33"></td></tr>
+                <tr>
+                    <td colspan="32" class="bold" style="border: none; text-align: right; padding-right: 10px;">OVERALL DEPOSIT TOTAL:</td>
+                    <td class="bg-mint bold col-total" id="overallTotal">0</td>
+                </tr>
+            </tfoot>
+        </table>
+    </div>
+
+    <!-- Edit Modal with DELETE button -->
+    <div id="editModal" class="modal">
+        <div class="modal-content">
+            <h3>Edit / Delete Amount</h3>
+            <p id="modalCellInfo" style="color:#666; font-size:11px;"></p>
+            <input type="number" id="editAmountInput">
+            <div class="modal-buttons">
+                <button onclick="saveEdit()" style="background-color: #28a745;">Save</button>
+                <button onclick="deleteDeposit()" style="background-color: #dc3545;">Delete</button>
+                <button onclick="closeModal()" style="background-color: #6c757d;">Cancel</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const branchData = {
+            luzon: ["SM BATAAN", "ROBINSONS GAPAN", "VICTORY MALL GUAGUA", "ROBINSONS IMUS", "KAI MALL", "NE PACIFIC", "NOVA MALL", "OLIVAREZ LOS BAÑOS", "SM SANTO TOMAS", "SM MEGA CENTER", "SM CLARK", "SM PULILAN", "SM VALENZUELA", "SM OLONGAPO", "ROBINSONS STARMILIS", "SM TELABASTAGAN", "XENTRO MALL ILAGAN"],
+            vismin: ["SM BACOLOD", "SM CONSOLACION", "ROBINSONS ANTIQUE", "ROBINSONS PAVIA", "ROBINSONS ROXAS", "GMALL DAVAO", "GAISANO SURIGAO", "GMALL DIGOS", "GMALL TAGUM", "ROBINSONS ILIGAN", "SM CDO DOWNTOWN", "SM DOWNTOWN BOX", "ROBINSONS VALENCIA"]
+        };
+
+        let currentEditCell = null;
+
+        function init() {
+            generateTableHeaders();
+            updateBranches();
+            renderTables();
+            
+            // Set default date
+            document.getElementById('dateInput').value = "2026-12-01";
+            
+            // IBALIK ANG MGA NA-SAVE NA DATA MULA SA LOCAL STORAGE
+            loadSavedData();
+        }
+
+        function generateTableHeaders() {
+            const thead = document.querySelector('#depositTable thead');
+            let headerRow1 = thead.rows[0];
+            let headerRow2 = thead.rows[1];
+            
+            for (let i = 1; i <= 31; i++) {
+                let th1 = document.createElement('th'); th1.textContent = i; th1.className = "col-day bg-light-green"; 
+                headerRow1.insertBefore(th1, headerRow1.lastElementChild); 
+                
+                let th2 = document.createElement('th'); th2.className = "col-day bg-white"; 
+                headerRow2.appendChild(th2); 
+            }
+        }
+
+        function updateBranches() {
+            const region = document.getElementById('regionSelect').value;
+            const branchSelect = document.getElementById('branchSelect');
+            branchSelect.innerHTML = '';
+            branchData[region].forEach(branch => {
+                let option = document.createElement('option'); option.value = branch; option.textContent = branch; branchSelect.appendChild(option);
+            });
+        }
+
+        function renderTables() {
+            const tbodyLuzon = document.getElementById('tableBodyLuzon');
+            const tbodyVisMin = document.getElementById('tableBodyVisMin');
+            tbodyLuzon.innerHTML = ''; tbodyVisMin.innerHTML = '';
+
+            const createRow = (branchName, regionType) => {
+                let tr = document.createElement('tr');
+                let branchColorClass = regionType === 'luzon' ? 'bg-light-blue' : 'bg-light-pink';
+                tr.innerHTML = `<td class="${branchColorClass} col-branch text-left">${branchName}</td>`;
+
+                for (let i = 1; i <= 31; i++) {
+                    let td = document.createElement('td'); td.className = "editable bg-white col-day"; td.dataset.branch = branchName; td.dataset.day = i; td.dataset.amount = ""; td.onclick = () => openEditModal(td); tr.appendChild(td);
+                }
+                
+                let tdTotalRight = document.createElement('td'); tdTotalRight.className = "bg-mint col-total total-value"; tdTotalRight.textContent = "0"; 
+                tr.appendChild(tdTotalRight);
+                
+                return tr;
+            };
+
+            branchData.luzon.forEach(branch => tbodyLuzon.appendChild(createRow(branch, 'luzon')));
+            branchData.vismin.forEach(branch => tbodyVisMin.appendChild(createRow(branch, 'vismin')));
+        }
+
+        // --- SAVE DATA TO LOCAL STORAGE ---
+        function saveToLocal() {
+            let allData = {};
+            document.querySelectorAll('td.editable').forEach(cell => {
+                if (cell.dataset.amount) {
+                    // Gumawa ng unique key: "BRANCHNAME-DAY"
+                    let key = `${cell.dataset.branch}_${cell.dataset.day}`;
+                    allData[key] = cell.dataset.amount;
+                }
+            });
+            localStorage.setItem('depositData', JSON.stringify(allData));
+        }
+
+        // --- LOAD DATA FROM LOCAL STORAGE ---
+        function loadSavedData() {
+            let savedData = localStorage.getItem('depositData');
+            if (savedData) {
+                let allData = JSON.parse(savedData);
+                for (let key in allData) {
+                    let [branch, day] = key.split('_');
+                    let cell = document.querySelector(`td[data-branch="${branch}"][data-day="${day}"]`);
+                    if (cell) {
+                        cell.dataset.amount = allData[key];
+                        cell.textContent = parseFloat(allData[key]).toLocaleString();
+                    }
+                }
+                // I-update lahat ng totals
+                document.querySelectorAll('tbody tr').forEach(row => {
+                    if(row.querySelector('.total-value')) updateRowTotals(row);
+                });
+                updateOverallTotal();
+            }
+        }
+
+        function addDeposit() {
+            const branch = document.getElementById('branchSelect').value;
+            const dateValue = document.getElementById('dateInput').value; 
+            const amount = document.getElementById('amountInput').value;
+            if (!dateValue || !amount) { alert("Fill date and amount"); return; }
+            const day = parseInt(dateValue.split('-')[2]); 
+            const cell = document.querySelector(`td[data-branch="${branch}"][data-day="${day}"]`);
+            if (cell) {
+                let currentAmount = parseFloat(cell.dataset.amount) || 0;
+                let newAmount = currentAmount + parseFloat(amount);
+                cell.dataset.amount = newAmount;
+                cell.textContent = newAmount.toLocaleString();
+                updateRowTotals(cell.parentElement);
+                updateOverallTotal();
+                document.getElementById('amountInput').value = '';
+                
+                saveToLocal(); // <--- I-SAVE PAGKATAPOS MAG-ADD
+            }
+        }
+
+        function updateRowTotals(row) {
+            let total = 0;
+            row.querySelectorAll('.editable').forEach(cell => { if (cell.dataset.amount) total += parseFloat(cell.dataset.amount); });
+            row.querySelector('.total-value').textContent = total.toLocaleString(); 
+        }
+
+        function updateOverallTotal() {
+            let overall = 0;
+            document.querySelectorAll('.total-value').forEach(td => {
+                let val = parseFloat(td.textContent.replace(/,/g, '')); 
+                if (!isNaN(val)) overall += val; 
+            });
+            document.getElementById('overallTotal').textContent = overall.toLocaleString();
+        }
+
+        function openEditModal(cell) {
+            currentEditCell = cell;
+            document.getElementById('modalCellInfo').textContent = `${cell.dataset.branch} - Day ${cell.dataset.day}`;
+            document.getElementById('editAmountInput').value = cell.dataset.amount || '';
+            document.getElementById('editModal').style.display = 'flex';
+        }
+
+        function saveEdit() {
+            if (!currentEditCell) return;
+            const newAmount = document.getElementById('editAmountInput').value;
+            if (newAmount === "") { 
+                currentEditCell.dataset.amount = ""; 
+                currentEditCell.textContent = ""; 
+            } else { 
+                currentEditCell.dataset.amount = parseFloat(newAmount); 
+                currentEditCell.textContent = parseFloat(newAmount).toLocaleString(); 
+            }
+            updateRowTotals(currentEditCell.parentElement);
+            updateOverallTotal();
+            closeModal();
+            
+            saveToLocal(); // <--- I-SAVE PAGKATAPOS MAG-EDIT
+        }
+
+        function deleteDeposit() {
+            if (!currentEditCell) return;
+            if (confirm("Sigurado ka bang gusto mong burahin ang deposit na ito?")) {
+                currentEditCell.dataset.amount = ""; 
+                currentEditCell.textContent = ""; 
+                
+                updateRowTotals(currentEditCell.parentElement);
+                updateOverallTotal();
+                
+                closeModal();
+                
+                saveToLocal(); // <--- I-SAVE PAGKATAPOS MAG-DELETE
+            }
+        }
+
+        function closeModal() { document.getElementById('editModal').style.display = 'none'; currentEditCell = null; }
+
+        // --- EXPORT TO EXCEL (PURE CELLS, EDITABLE) ---
+        async function exportToExcel() {
+            const btn = event.target;
+            const originalText = btn.innerText;
+            btn.innerText = "Exporting...";
+            btn.disabled = true;
+
+            const workbook = new ExcelJS.Workbook();
+            const worksheet = workbook.addWorksheet('December 2026');
+
+            const borderStyle = { style: 'thin', color: { argb: 'FFA0A0A0' } };
+            const allBorders = { top: borderStyle, left: borderStyle, bottom: borderStyle, right: borderStyle };
+
+            const setCell = (cell, value, bgColor, isBold = false, textAlign = 'center') => {
+                cell.value = value;
+                cell.border = allBorders;
+                if (bgColor) {
+                    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bgColor } };
+                }
+                cell.font = { name: 'Arial', size: 10, bold: isBold };
+                cell.alignment = { horizontal: textAlign, vertical: 'middle' };
+            };
+
+            const C_LIGHT_GREEN = 'FF4CFFF6'; 
+            const C_DARK_BLUE = 'FF6FA4FF';  
+            const C_LIGHT_BLUE = 'FF60C8EE'; 
+            const C_DARK_PINK = 'FFFF8686';  
+            const C_LIGHT_PINK = 'FFE58D98'; 
+            const C_MINT = 'FF95F1B4';       
+            const C_WHITE = 'FFFFFFFF';      
+
+            const row1 = worksheet.getRow(1);
+            setCell(row1.getCell(1), "DATE:", C_LIGHT_GREEN, true, 'left');
+            worksheet.mergeCells('A1:B1'); 
+            for (let i = 1; i <= 31; i++) {
+                setCell(row1.getCell(i + 2), i, C_LIGHT_GREEN, true, 'center');
+            }
+            setCell(row1.getCell(34), "TOTAL\nDEPOSIT", C_MINT, true, 'center');
+            row1.getCell(34).alignment = { wrapText: true, horizontal: 'center', vertical: 'middle' };
+
+            const row2 = worksheet.getRow(2);
+            setCell(row2.getCell(1), "BRANCHES/LUZON", C_DARK_BLUE, true, 'left');
+            setCell(row2.getCell(2), "", C_DARK_BLUE); 
+            for (let i = 1; i <= 31; i++) setCell(row2.getCell(i + 2), "", C_WHITE);
+            setCell(row2.getCell(34), "", C_WHITE);
+
+            let currentRow = 3;
+
+            branchData.luzon.forEach(branch => {
+                const row = worksheet.getRow(currentRow);
+                setCell(row.getCell(1), branch, C_LIGHT_BLUE, false, 'left');
+                setCell(row.getCell(2), "", C_LIGHT_BLUE); 
+
+                let totalDeposit = 0;
+                for (let i = 1; i <= 31; i++) {
+                    const htmlCell = document.querySelector(`td[data-branch="${branch}"][data-day="${i}"]`);
+                    let val = htmlCell.dataset.amount ? parseFloat(htmlCell.dataset.amount) : null;
+                    setCell(row.getCell(i + 2), val, C_WHITE);
+                    if (val) totalDeposit += val;
+                }
+                setCell(row.getCell(34), totalDeposit, C_MINT, true);
+                currentRow++;
+            });
+
+            currentRow++;
+            worksheet.getRow(currentRow - 1).height = 10; 
+
+            const visMinRow = worksheet.getRow(currentRow);
+            setCell(visMinRow.getCell(1), "BRANCHES/VIS-MIN", C_DARK_PINK, true, 'left');
+            for (let i = 2; i <= 34; i++) setCell(visMinRow.getCell(i), "", C_DARK_PINK);
+            worksheet.mergeCells(`A${currentRow}:AH${currentRow}`);
+            currentRow++;
+
+            branchData.vismin.forEach(branch => {
+                const row = worksheet.getRow(currentRow);
+                setCell(row.getCell(1), branch, C_LIGHT_PINK, false, 'left');
+                setCell(row.getCell(2), "", C_LIGHT_PINK);
+
+                let totalDeposit = 0;
+                for (let i = 1; i <= 31; i++) {
+                    const htmlCell = document.querySelector(`td[data-branch="${branch}"][data-day="${i}"]`);
+                    let val = htmlCell.dataset.amount ? parseFloat(htmlCell.dataset.amount) : null;
+                    setCell(row.getCell(i + 2), val, C_WHITE);
+                    if (val) totalDeposit += val;
+                }
+                setCell(row.getCell(34), totalDeposit, C_MINT, true);
+                currentRow++;
+            });
+
+            currentRow++;
+            const overallRow = worksheet.getRow(currentRow + 1);
+            let overallTotal = parseFloat(document.getElementById('overallTotal').textContent.replace(/,/g, '')) || 0;
+            
+            overallRow.getCell(1).value = "OVERALL DEPOSIT TOTAL:";
+            overallRow.getCell(1).font = { name: 'Arial', size: 10, bold: true };
+            overallRow.getCell(1).alignment = { horizontal: 'right' };
+            worksheet.mergeCells(`A${currentRow + 1}:AG${currentRow + 1}`);
+            
+            setCell(overallRow.getCell(34), overallTotal, C_MINT, true);
+
+            worksheet.columns = [
+                { width: 25 },
+                { width: 12 },
+                ...Array(31).fill({ width: 4 }),
+                { width: 12 }
+            ];
+
+            try {
+                const buffer = await workbook.xlsx.writeBuffer();
+                saveAs(new Blob([buffer], { type: "application/octet-stream" }), "Editable_Deposit_Report.xlsx");
+            } catch (error) {
+                console.error("Export failed", error);
+                alert("Error exporting to Excel.");
+            } finally {
+                btn.innerText = originalText;
+                btn.disabled = false;
+            }
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>
